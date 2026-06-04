@@ -770,8 +770,8 @@ def setup_model_routes(model_discovery):
                 finally:
                     db.close()
                 _invalidate_models_cache()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.warning('Background endpoint refresh failed: %s', e)
             finally:
                 _refresh_inflight["v"] = False
         threading.Thread(target=_do, daemon=True).start()
