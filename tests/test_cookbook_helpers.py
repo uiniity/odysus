@@ -1,4 +1,7 @@
 import json
+import os
+import shlex
+import shutil
 import subprocess
 import sys
 
@@ -14,6 +17,7 @@ from routes.cookbook_helpers import (
     _local_tooling_path_export,
     _pip_install_attempt,
     _pip_install_fallback_chain,
+    _python3_fallback_bootstrap,
     _ollama_bind_from_cmd,
     _safe_env_prefix,
     _venv_safe_local_pip_install_cmd,
@@ -87,6 +91,76 @@ def test_local_tooling_path_export_preserves_spaces_and_expands_path():
     line = _local_tooling_path_export("/Users/John Smith/.venv/bin/python3")
     assert line == 'export PATH="/Users/John Smith/.venv/bin:$PATH"'
     assert line.endswith(':$PATH"')  # $PATH stays expandable in double quotes
+
+
+def _write_executable(path, content):
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def test_python3_fallback_bootstrap_delegates_to_python_and_exports(tmp_path):
+    bash = shutil.which("bash")
+    assert bash, "bash is required for this regression"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write_executable(
+        bin_dir / "python",
+        '#!/bin/sh\nprintf "python:%s\\n" "$*"\n',
+    )
+    script = "\n".join(
+        _python3_fallback_bootstrap()
+        + [
+            "python3 direct",
+            f"{shlex.quote(bash)} -c 'python3 nested'",
+        ]
+    )
+
+    result = subprocess.run(
+        [bash, "-c", script],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": str(bin_dir)},
+        timeout=10,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "python:direct" in result.stdout
+    assert "python:nested" in result.stdout
+
+
+def test_python3_fallback_bootstrap_uses_py_launcher_when_python_is_missing(tmp_path):
+    bash = shutil.which("bash")
+    assert bash, "bash is required for this regression"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write_executable(
+        bin_dir / "py",
+        '#!/bin/sh\nprintf "py:%s\\n" "$*"\n',
+    )
+    script = "\n".join(_python3_fallback_bootstrap() + ["python3 direct"])
+
+    result = subprocess.run(
+        [bash, "-c", script],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": str(bin_dir)},
+        timeout=10,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "py:-3 direct" in result.stdout
+
+
+def test_local_windows_cookbook_runners_include_python3_bootstrap():
+    import pathlib
+
+    src = (
+        pathlib.Path(__file__).resolve().parent.parent
+        / "routes" / "cookbook_routes.py"
+    ).read_text(encoding="utf-8")
+
+    assert src.count("_python3_fallback_bootstrap()") >= 2
+    assert "if local_windows:" in src
 
 
 def test_pip_install_fallback_chain_prefers_venv_safe_install():
