@@ -148,6 +148,27 @@ def _local_tooling_path_export(executable: str) -> str:
     return f'export PATH="{esc}:$PATH"'
 
 
+def _python3_fallback_bootstrap() -> list[str]:
+    """Bash lines that provide ``python3`` on native Windows Git Bash.
+
+    Python from python.org exposes ``python.exe`` and often the ``py`` launcher,
+    but not ``python3.exe``. Cookbook's bash runners intentionally use
+    ``python3`` on POSIX/macOS; local Windows Git Bash needs a compatibility
+    function so direct checks and nested ``bash -c`` pip wrappers resolve it.
+    """
+    return [
+        'if ! command -v python3 >/dev/null 2>&1; then',
+        '  if command -v python >/dev/null 2>&1; then',
+        '    python3() { python "$@"; }',
+        '    export -f python3 2>/dev/null || true',
+        '  elif command -v py >/dev/null 2>&1; then',
+        '    python3() { py -3 "$@"; }',
+        '    export -f python3 2>/dev/null || true',
+        '  fi',
+        'fi',
+    ]
+
+
 def _pip_install_no_cache(cmd: str) -> str:
     """Add ``--no-cache-dir`` to a pip install command.
 
